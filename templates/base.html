@@ -1,0 +1,81 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Data Portal{% endblock %}</title>
+
+    <style>[x-cloak]{display:none!important}</style>
+
+    <!-- Styling: Tailwind Play CDN (fine for dev; bundle properly for production) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Interactivity: Alpine.js (defer is required) -->
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+
+    <!-- Charts: must load synchronously BEFORE the body, because the Plotly
+        fragments in dashboard.html contain inline scripts that need a
+        global `Plotly` object at parse time. -->
+    <script src="https://cdn.plot.ly/plotly-7.1.0.min.js"></script>
+</head>
+<body class="min-h-{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Data Portal{% endblock %}</title>
+
+    <style>[x-cloak]{display:none!important}</style>
+
+    <!-- Styling: Tailwind Play CDN (fine for dev; bundle properly for production) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Interactivity: Alpine.js (defer is required) -->
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+
+    <!-- Charts: must load synchronously BEFORE the body, because the Plotly
+         fragments in dashboard.html contain inline scripts that need a
+         global `Plotly` object at parse time. -->
+    <script src="https://cdn.plot.ly/plotly-3.0.1.min.js"></script>
+</head>
+<body class="min-h-screen bg-slate-100 font-sans text-slate-800 antialiased">
+    <header class="border-b border-slate-200 bg-white">
+        <div class="mx-auto flex max-w-6xl items-center justify-between px-4 py-4 sm:px-6">
+            <a href="{% url 'core:dashboard' %}" class="flex items-center gap-2">
+                <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-sm font-bold text-white">DP</span>
+                <span class="text-lg font-semibold tracking-tight">Data Portal</span>
+            </a>
+            <span class="hidden text-xs font-medium text-slate-400 sm:block">.xlsx &rarr; pandas &rarr; plotly</span>
+        </div>
+    </header>
+
+    <main class="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+        {% block content %}{% endblock %}
+    </main>
+
+    <footer class="border-t border-slate-200 py-6 text-center text-xs text-slate-400">
+        Uploads are processed in memory &mdash; nothing is stored.
+    </footer>
+</body>
+</html>screen bg-slate-100 font-sans text-slate-800 antialiased">
+    <header class="border-b border-slate-200 bg-white">
+        <div class="mx-auto flex max-w-6xl items-center justify-between px-4 py-4 sm:px-6">
+            <a href="{% url 'core:dashboard' %}" class="flex items-center gap-2">
+                <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-sm font-bold text-white">DP</span>
+                <span class="text-lg font-semibold tracking-tight">Data Portal</span>
+            </a>
+            <span class="hidden text-xs font-medium text-slate-400 sm:block">.xlsx &rarr; pandas &rarr; plotly</span>
+        </div>
+    </header>
+
+    <main class="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+        {% block content %}{% endblock %}
+    </main>
+
+    <footer class="border-t border-slate-200 py-6 text-center text-xs text-slate-400">
+        Uploads are processed in memory &mdash; nothing is stored.
+    </footer>
+</body>
+</html>

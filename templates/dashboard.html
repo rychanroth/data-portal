@@ -1,0 +1,204 @@
+{% extends 'base.html' %}
+{% load portal_extras %}
+
+{% block title %}Dashboard — Data Portal{% endblock %}
+
+{% block content %}
+<div class="space-y-8">
+
+    <!-- Upload -->
+    <section class="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
+        <h1 class="text-lg font-semibold">Upload a workbook</h1>
+        <p class="mt-1 text-sm text-slate-500">
+            Excel .xlsx files only, up to 10 MB. The first sheet is analyzed.
+        </p>
+
+        <div x-data="{ fileName: '', submitting: false }" class="mt-5">
+            <form method="post" enctype="multipart/form-data"
+                  @submit="submitting = true" class="space-y-4">
+                {% csrf_token %}
+
+                <label class="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 px-6 py-10 text-center transition hover:border-indigo-400 hover:bg-indigo-50">
+                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"
+                         stroke-width="1.5" stroke="currentColor" class="h-8 w-8 text-slate-400">
+                        <path stroke-linecap="round" stroke-linejoin="round"
+                              d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5m-13.5-9L12 3m0 0 4.5 4.5M12 3v13.5"/>
+                    </svg>
+                    <span class="text-sm font-medium text-slate-600"
+                          x-text="fileName || 'Click to select an .xlsx file'"></span>
+                    <input type="file" name="file" id="{{ form.file.id_for_label }}"
+                           accept=".xlsx" class="sr-only" required
+                           @change="fileName = $event.target.files.length ? $event.target.files[0].name : ''">
+                </label>
+
+                {% if form.file.errors %}
+                    <ul class="list-inside list-disc rounded-lg bg-red-50 p-3 text-sm text-red-700 ring-1 ring-red-200">
+                        {% for error in form.file.errors %}
+                            <li>{{ error }}</li>
+                        {% endfor %}
+                    </ul>
+                {% endif %}
+
+                <div class="flex justify-end">
+                    <button type="submit" :disabled="submitting"
+                            class="rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-60">
+                        <span x-show="!submitting">Analyze</span>
+                        <span x-show="submitting" x-cloak>Processing&hellip;</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </section>
+
+    {% if error %}
+    <section class="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700" role="alert">
+        <span class="font-semibold">Processing failed:</span> {{ error }}
+    </section>
+    {% endif %}
+
+    {% if filename %}
+    <!-- Result header + stats -->
+    <section>
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 class="text-lg font-semibold">{{ filename }}</h2>
+            <p class="text-sm text-slate-500">{{ size_display }}</p>
+        </div>
+
+        <dl class="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
+            <div class="rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+                <dt class="text-xs font-medium uppercase tracking-wide text-slate-400">Rows</dt>
+                <dd class="mt-1 text-2xl font-semibold">{{ row_count }}</dd>
+            </div>
+            <div class="rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+                <dt class="text-xs font-medium uppercase tracking-wide text-slate-400">Columns</dt>
+                <dd class="mt-1 text-2xl font-semibold">{{ column_count }}</dd>
+            </div>
+            <div class="rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+                <dt class="text-xs font-medium uppercase tracking-wide text-slate-400">Sheets</dt>
+                <dd class="mt-1 text-2xl font-semibold">{{ sheet_names|length }}</dd>
+                <dd class="truncate text-xs text-slate-400" title="{{ sheet_names|join:', ' }}">{{ sheet_names|join:', ' }}</dd>
+            </div>
+            <div class="rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+                <dt class="text-xs font-medium uppercase tracking-wide text-slate-400">Duplicate rows</dt>
+                <dd class="mt-1 text-2xl font-semibold {% if duplicate_rows %}text-amber-600{% endif %}">
+                    {{ duplicate_rows }}
+                </dd>
+            </div>
+        </dl>
+    </section>
+
+    <!-- Column profile -->
+    <section class="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
+        <h2 class="border-b border-slate-100 px-6 py-4 text-sm font-semibold uppercase tracking-wide text-slate-500">
+            Column profile
+        </h2>
+        <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm">
+                <thead>
+                    <tr class="border-b border-slate-100 bg-slate-50 text-xs uppercase tracking-wide text-slate-400">
+                        <th class="px-6 py-3 font-medium">Column</th>
+                        <th class="px-6 py-3 font-medium">Type</th>
+                        <th class="px-6 py-3 font-medium">Non-null</th>
+                        <th class="px-6 py-3 font-medium">Nulls</th>
+                        <th class="px-6 py-3 font-medium">Unique</th>
+                        <th class="px-6 py-3 font-medium">Mean</th>
+                        <th class="px-6 py-3 font-medium">Min</th>
+                        <th class="px-6 py-3 font-medium">Max</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                    {% for p in profiles %}
+                    <tr>
+                        <td class="px-6 py-3 font-medium text-slate-800">{{ p.name }}</td>
+                        <td class="px-6 py-3">
+                            {% if p.type == 'numeric' %}
+                                <span class="inline-flex rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 ring-1 ring-emerald-200">numeric</span>
+                            {% elif p.type == 'datetime' %}
+                                <span class="inline-flex rounded-full bg-sky-50 px-2 py-0.5 text-xs font-medium text-sky-700 ring-1 ring-sky-200">datetime</span>
+                            {% else %}
+                                <span class="inline-flex rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 ring-1 ring-amber-200">categorical</span>
+                            {% endif %}
+                        </td>
+                        <td class="px-6 py-3 text-slate-600">{{ p.non_null }}</td>
+                        <td class="px-6 py-3 text-slate-600">{{ p.nulls }}</td>
+                        <td class="px-6 py-3 text-slate-600">{{ p.unique }}</td>
+                        {% if p.type == 'numeric' %}
+                            <td class="px-6 py-3 text-slate-600">{{ p.mean|floatformat:2 }}</td>
+                            <td class="px-6 py-3 text-slate-600">{{ p.min|floatformat:2 }}</td>
+                            <td class="px-6 py-3 text-slate-600">{{ p.max|floatformat:2 }}</td>
+                        {% elif p.type == 'datetime' %}
+                            <td class="px-6 py-3 text-slate-400">&mdash;</td>
+                            <td class="px-6 py-3 text-slate-600">{{ p.min|date:'Y-m-d' }}</td>
+                            <td class="px-6 py-3 text-slate-600">{{ p.max|date:'Y-m-d' }}</td>
+                        {% else %}
+                            <td class="px-6 py-3 text-slate-400">&mdash;</td>
+                            <td class="px-6 py-3 text-slate-400">&mdash;</td>
+                            <td class="px-6 py-3 text-slate-400">&mdash;</td>
+                        {% endif %}
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- Data preview -->
+    <section class="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
+        <h2 class="border-b border-slate-100 px-6 py-4 text-sm font-semibold uppercase tracking-wide text-slate-500">
+            Data preview
+            <span class="font-normal normal-case text-slate-400">(first {{ preview_rows|length }} rows)</span>
+        </h2>
+        <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm">
+                <thead>
+                    <tr class="border-b border-slate-100 bg-slate-50 text-xs uppercase tracking-wide text-slate-400">
+                        {% for col in preview_columns %}
+                            <th class="whitespace-nowrap px-6 py-3 font-medium">{{ col }}</th>
+                        {% endfor %}
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                    {% for row in preview_rows %}
+                    <tr class="hover:bg-slate-50">
+                        {% for col in preview_columns %}
+                            {% with value=row|get_item:col %}
+                            <td class="whitespace-nowrap px-6 py-2.5 text-slate-600">
+                                {% if value is None %}
+                                    <span class="text-slate-300">&mdash;</span>
+                                {% else %}
+                                    {{ value }}
+                                {% endif %}
+                            </td>
+                            {% endwith %}
+                        {% endfor %}
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- Charts -->
+    <section>
+        <h2 class="mb-4 text-lg font-semibold">
+            Charts <span class="text-sm font-normal text-slate-400">({{ charts|length }})</span>
+        </h2>
+        {% if charts %}
+        <div class="grid gap-6 md:grid-cols-2">
+            {% for chart in charts %}
+            <figure class="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+                <figcaption class="mb-1 text-sm font-semibold text-slate-700">{{ chart.title }}</figcaption>
+                {{ chart.html|safe }}
+            </figure>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p class="rounded-xl bg-white p-6 text-sm text-slate-500 shadow-sm ring-1 ring-slate-200">
+            No charts could be generated for this dataset.
+        </p>
+        {% endif %}
+    </section>
+    {% endif %}
+
+</div>
+{% endblock %}
