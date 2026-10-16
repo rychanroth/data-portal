@@ -27,6 +27,8 @@ DEBUG = True
 
 ALLOWED_HOSTS = []
 
+# Keep uploads in memory instead of spilling to temp files on disk.
+FILE_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024  # matches form limit
 
 # Application definition
 
