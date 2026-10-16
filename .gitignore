@@ -1,0 +1,15 @@
+# Python and Virtual Environments
+__pycache__/
+*.pyc
+.venv/
+env/
+venv/
+
+# Environment variables and secrets
+.env
+local_settings.py
+
+# IDE and Editor files
+.idea/
+.vscode/
+*.swp
