@@ -1,12 +1,14 @@
-"""Data processing layer for uploaded workbooks.
+"""Data processing layer for uploaded data files.
 
-Reads .xlsx files entirely in memory, profiles the data with Pandas, and
-generates Plotly chart fragments for the dashboard template. Nothing in
-this module touches the filesystem.
+Reads .xlsx, .csv, .tsv, and .parquet uploads entirely in memory, profiles
+the data with Pandas, and generates Plotly chart fragments for the
+dashboard template. Nothing in this module touches the filesystem.
 """
 
 import zipfile
+from collections.abc import Callable
 from io import BytesIO
+from pathlib import Path
 
 import pandas as pd
 import plotly.express as px
@@ -14,6 +16,7 @@ import plotly.io as pio
 from django.core.files.uploadedfile import UploadedFile
 from openpyxl.utils.exceptions import InvalidFileException
 from plotly.graph_objects import Figure
+from pyarrow import ArrowInvalid, ArrowNotImplementedError
 
 pio.templates.default = 'plotly_white'
 
@@ -27,19 +30,33 @@ MAX_CHARTS_PER_TYPE = 4
 MAX_CATEGORICAL_BARS = 15
 MAX_LINE_SERIES = 3
 
-# Exceptions that indicate the upload is not a parseable .xlsx workbook.
-# pd.errors.EmptyDataError subclasses ValueError, so it is covered too.
-WORKBOOK_ERRORS = (
-    ValueError,
+
+class UnsupportedFormatError(ValueError):
+    """Raised by read_dataframe() when no parser matches the extension."""
+
+
+# Everything process_workbook converts into a user-facing banner —
+# the service layer never lets these escape to a 500.
+PARSE_ERRORS = (
+    ValueError,               # covers UnsupportedFormatError, UnicodeDecodeError
     TypeError,
     KeyError,
+    # .xlsx
     zipfile.BadZipFile,
     InvalidFileException,
+    # .csv / .tsv
+    pd.errors.ParserError,
+    pd.errors.EmptyDataError,
+    UnicodeDecodeError,       # subclass of ValueError; listed for readability
+    # .parquet
+    ArrowInvalid,             # e.g. "Parquet magic bytes not found" on corrupt files
+    ArrowNotImplementedError,
+    OSError,                  # pyarrow surfaces some truncated files this way
 )
 
 
 def process_workbook(uploaded_file: UploadedFile) -> dict:
-    """Analyze an uploaded workbook in memory.
+    """Analyze an uploaded data file in memory.
 
     Never raises for bad input: parse failures come back as
     ``{'error': ...}`` so the view layer stays free of data logic.
@@ -52,12 +69,13 @@ def process_workbook(uploaded_file: UploadedFile) -> dict:
         ``error`` message or the full analysis results.
     """
     try:
-        df, sheet_names = _read_workbook(uploaded_file)
-    except WORKBOOK_ERRORS:
-        return {'error': 'Could not read the file as an .xlsx workbook.'}
+        df = read_dataframe(uploaded_file)
+    except PARSE_ERRORS as exc:
+        detail = ' '.join(str(exc).split())[:120] or type(exc).__name__
+        return {'error': f'Could not read the file. ({detail})'}
 
     if df.empty:
-        return {'error': f'Sheet "{sheet_names[0]}" contains no data.'}
+        return {'error': 'The uploaded file contains no data.'}
 
     df = _normalize(df)
     column_types = _infer_column_types(df)
@@ -66,7 +84,6 @@ def process_workbook(uploaded_file: UploadedFile) -> dict:
     return {
         'filename': uploaded_file.name,
         'size_display': _format_size(uploaded_file.size),
-        'sheet_names': sheet_names,
         'row_count': len(df),
         'column_count': len(df.columns),
         'duplicate_rows': int(df.duplicated().sum()),
@@ -77,22 +94,61 @@ def process_workbook(uploaded_file: UploadedFile) -> dict:
     }
 
 
-def _read_workbook(uploaded_file: UploadedFile) -> tuple[pd.DataFrame, list[str]]:
-    """Load the first sheet of an in-memory workbook into a DataFrame.
+# --- Format readers ---------------------------------------------------------
+# Each reader takes a freshly-seeked BytesIO and returns a raw DataFrame.
+# Type inference / profiling happens downstream and is format-agnostic.
 
-    Returns:
-        A (dataframe, sheet_names) tuple.
+
+def _read_xlsx(stream: BytesIO) -> pd.DataFrame:
+    """First worksheet of an .xlsx workbook (openpyxl engine)."""
+    with pd.ExcelFile(stream, engine='openpyxl') as workbook:
+        return workbook.parse(workbook.sheet_names[0])
+
+
+def _read_csv(stream: BytesIO) -> pd.DataFrame:
+    """Comma-separated text; utf-8-sig strips the BOM Excel exports add."""
+    return pd.read_csv(stream, sep=',', encoding='utf-8-sig')
+
+
+def _read_tsv(stream: BytesIO) -> pd.DataFrame:
+    """Tab-separated text; same BOM handling as CSV."""
+    return pd.read_csv(stream, sep='\t', encoding='utf-8-sig')
+
+
+def _read_parquet(stream: BytesIO) -> pd.DataFrame:
+    """Arrow columnar file via pyarrow — reads straight from the buffer."""
+    return pd.read_parquet(stream, engine='pyarrow')
+
+
+READERS: dict[str, Callable] = {
+    '.xlsx': _read_xlsx,
+    '.csv': _read_csv,
+    '.tsv': _read_tsv,
+    '.parquet': _read_parquet,
+}
+
+
+def read_dataframe(uploaded_file: UploadedFile) -> pd.DataFrame:
+    """Dispatch an upload to the matching reader by file extension.
+
+    Raises (never swallows) so process_workbook owns the error banner.
     """
+    suffix = Path(uploaded_file.name).suffix.lower()
+    reader = READERS.get(suffix)
+    if reader is None:
+        raise UnsupportedFormatError(
+            f'No parser registered for "{suffix}" '
+            f'(expected one of: {", ".join(sorted(READERS))})'
+        )
+
     uploaded_file.seek(0)
-    buffer = BytesIO(uploaded_file.read())
+    stream = BytesIO(uploaded_file.read())
 
-    excel = pd.ExcelFile(buffer, engine='openpyxl')
-    df = excel.parse(excel.sheet_names[0])
+    frame = reader(stream)
 
-    # Coerce header cells to strings and drop columns that are entirely empty.
-    df.columns = [str(column) for column in df.columns]
-    df = df.dropna(axis=1, how='all')
-    return df, list(excel.sheet_names)
+    # Uniform hygiene for every format: drop columns that are entirely
+    # empty (Excel ghost columns, CSVs saved with trailing commas, ...).
+    return frame.dropna(axis=1, how='all')
 
 
 def _normalize(df: pd.DataFrame) -> pd.DataFrame:
@@ -246,7 +302,12 @@ def _build_preview(
 
 
 def _package_chart(fig: Figure, title: str) -> dict:
-    """Standardize chart dimensions and serialize to an HTML fragment."""
+    """Standardize chart dimensions and serialize to an HTML fragment.
+
+    The Plotly modebar stays enabled so users can export charts
+    client-side (camera icon -> PNG at 2x scale) with zero backend work.
+    Swap 'png' for 'svg' in toImageButtonOptions for vector exports.
+    """
     fig.update_layout(
         margin=dict(l=10, r=10, t=10, b=10),
         height=320,
@@ -255,7 +316,11 @@ def _package_chart(fig: Figure, title: str) -> dict:
         fig,
         full_html=False,
         include_plotlyjs=False,
-        config={'displayModeBar': False},
+        config={
+            'displayModeBar': True,
+            'displaylogo': False,
+            'toImageButtonOptions': {'format': 'png', 'scale': 2},
+        },
     )
     return {'title': title, 'html': html}
 

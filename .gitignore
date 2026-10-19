@@ -16,3 +16,5 @@ local_settings.py
 .idea/
 .vscode/
 *.swp
+
+sample-data.xlsx
